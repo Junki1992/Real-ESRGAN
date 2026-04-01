@@ -1169,6 +1169,15 @@
       min-width: 1.5rem;
     }
 
+    .pipeline-upscale-opts {
+      margin-top: 0.75rem;
+      margin-bottom: 0.75rem;
+      padding: 0.75rem;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+
     .pipeline-step-select {
       flex: 1;
       padding: 0.4rem 0.6rem;
@@ -1371,6 +1380,38 @@
       max-height: 360px;
       object-fit: contain;
       cursor: zoom-in;
+      background: transparent;
+    }
+    /* 色反転モード: 処理前プレビュー（チェッカー上で白文字が判別しやすい） */
+    .invert-bw-preview-wrap {
+      margin-top: 1rem;
+      padding-top: 1rem;
+      border-top: 1px solid var(--border);
+    }
+    .invert-bw-preview-label {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-bottom: 0.5rem;
+    }
+    .invert-bw-preview-canvas-wrap {
+      display: inline-block;
+      max-width: 100%;
+      padding: 1rem;
+      background-color: #1a1a1f;
+      background-image:
+        linear-gradient(45deg, #2a2a32 25%, transparent 25%),
+        linear-gradient(-45deg, #2a2a32 25%, transparent 25%),
+        linear-gradient(45deg, transparent 75%, #2a2a32 75%),
+        linear-gradient(-45deg, transparent 75%, #2a2a32 75%);
+      background-size: 16px 16px;
+      background-position: 0 0, 0 8px, 8px -8px, -8px 0px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+    }
+    .invert-bw-preview-canvas-wrap canvas {
+      display: block;
+      max-width: 100%;
+      max-height: 280px;
     }
     .result-preview-rendered {
       max-width: 100%;
@@ -1439,7 +1480,7 @@
   <div class="container">
     <header>
       <h1>ImgCraft</h1>
-      <p class="subtitle">拡大・形式変換・軽量化・背景削除・トリミング・テキスト編集・パイプライン（画像・動画）</p>
+      <p class="subtitle">拡大・形式変換・軽量化・背景削除・トリミング・色反転・テキスト編集・パイプライン（画像・動画）</p>
     </header>
 
     <form id="form">
@@ -1462,6 +1503,7 @@
           <button type="button" class="mode-tab" data-mode="upscale">拡大</button>
           <button type="button" class="mode-tab" data-mode="removebg">背景削除</button>
           <button type="button" class="mode-tab" data-mode="crop">トリミング</button>
+          <button type="button" class="mode-tab" data-mode="invert_bw">色反転</button>
           <button type="button" class="mode-tab" data-mode="textedit" style="display: none;">テキスト編集</button>
           <button type="button" class="mode-tab" data-mode="cta">CTAアニメーション</button>
           <button type="button" class="mode-tab" data-mode="pipeline">パイプライン</button>
@@ -1473,19 +1515,21 @@
           <div class="options-form-row">
             <div class="form-group">
               <label>出力形式</label>
-              <select name="output_format" data-mode="convert">
+              <select name="output_format" data-mode="convert" id="convertOutputFormat">
                 <option value="png">PNG</option>
                 <option value="jpg">JPEG</option>
                 <option value="webp">WebP</option>
+                <option value="ico">ICO（ファビコン）</option>
               </select>
             </div>
           </div>
+          <p id="convertFaviconHint" class="form-hint" style="display: none;">ファビコン: 中央を正方形に切り抜き、16 / 32 / 48px の解像度を1つの ICO にまとめます。HTML の <code>&lt;link rel="icon" href="favicon.ico"&gt;</code> で利用できます。</p>
           <div class="advanced-toggle" data-target="advancedConvert">
             <span class="arrow">▶</span>
             <span>詳細設定</span>
           </div>
           <div id="advancedConvert" class="advanced-opts">
-            <div class="options-form-row">
+            <div class="options-form-row" id="convertQualityRow">
               <div class="form-group">
                 <label>品質 (JPEG/WebP)</label>
                 <input type="number" name="quality" data-mode="convert" min="1" max="100" value="95">
@@ -1580,14 +1624,18 @@
             <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
               <div class="form-group">
                 <label>幅 (px)</label>
-                <input type="number" name="upscale_target_width" id="upscaleTargetWidth" placeholder="例: 2000" min="1">
+                <input type="number" name="upscale_target_width" id="upscaleTargetWidth" placeholder="例: 2000" min="1" inputmode="numeric">
               </div>
               <div class="form-group">
                 <label>高さ (px)</label>
-                <input type="number" name="upscale_target_height" id="upscaleTargetHeight" placeholder="例: 1200" min="1">
+                <input type="number" name="upscale_target_height" id="upscaleTargetHeight" placeholder="例: 1200" min="1" inputmode="numeric">
               </div>
             </div>
-            <p class="form-hint" style="margin-top: 0.25rem; font-size: 0.8rem;">アスペクト比維持時は片方入力で他方を自動計算。未入力時は倍率で処理。</p>
+            <div class="form-group" style="margin-top: 0.35rem;">
+              <label>長辺 (px)</label>
+              <input type="number" name="upscale_long_edge" id="upscaleLongEdge" placeholder="例: 2048" min="1" inputmode="numeric" title="幅・高さの代わりに、長い方の辺の長さだけ指定できます">
+            </div>
+            <p class="form-hint" style="margin-top: 0.25rem; font-size: 0.8rem;">出力の縦横をピクセルで指定できます。長辺のみ指定する場合は上の「長辺」を使います（入力がある場合は幅・高さより優先）。アスペクト比維持では幅または高さの片方だけでも可。すべて空のときは詳細設定の倍率で拡大します。</p>
           </div>
           <div class="advanced-toggle" data-target="advancedUpscale">
             <span class="arrow">▶</span>
@@ -1653,6 +1701,30 @@
             <input type="hidden" name="crop_w_pct" id="cropWPct" value="100">
             <input type="hidden" name="crop_h_pct" id="cropHPct" value="100">
             <input type="hidden" name="quality" value="95">
+          </div>
+        </div>
+
+        <div id="optionsInvert_bw" class="options">
+          <p class="form-hint" style="margin-bottom: 0.5rem;"><strong>黒→白</strong>：透過 PNG で文字が<strong>黒</strong>なら、RGB が反転して<strong>白</strong>になります。下のプレビューで実行前に確認できます。JPEG 出力時は白文字が見えるよう<strong>黒背景</strong>に合成されます（PNG は透過のまま）。<br>カラー画像はネガ風に全チャンネル反転するので、白黒ロゴ向けです。</p>
+          <div class="options-form-row">
+            <div class="form-group">
+              <label>出力形式</label>
+              <select name="output_format" data-mode="invert_bw" id="invertBwOutputFormat">
+                <option value="png">PNG</option>
+                <option value="jpg">JPEG</option>
+                <option value="webp">WebP</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>品質 (JPEG/WebP)</label>
+              <input type="number" name="quality" data-mode="invert_bw" min="1" max="100" value="95">
+            </div>
+          </div>
+          <div id="invertBwPreviewWrap" class="invert-bw-preview-wrap" style="display: none;">
+            <div class="invert-bw-preview-label">プレビュー（処理後のイメージ・サーバーと同じロジック）</div>
+            <div class="invert-bw-preview-canvas-wrap">
+              <canvas id="invertBwPreviewCanvas" width="1" height="1"></canvas>
+            </div>
           </div>
         </div>
 
@@ -1919,6 +1991,53 @@
             <div id="pipelineStepsList" class="pipeline-steps-list"></div>
             <button type="button" class="btn-add-step" id="addPipelineStep">+ ステップを追加</button>
           </div>
+          <div id="pipelineUpscaleOpts" class="pipeline-upscale-opts" style="display: none;">
+            <div class="form-group">
+              <label>拡大ステップの出力サイズ（1枚目の画像を基準）</label>
+              <div id="pipelineUpscaleOriginalSize" class="upscale-original-size">画像を選択すると表示されます</div>
+            </div>
+            <div class="size-mode-toggle" style="margin-bottom: 0.5rem;">
+              <label class="toggle-option">
+                <input type="radio" name="pipeline_upscale_size_mode" value="auto" checked>
+                <span>アスペクト比を維持（自動）</span>
+              </label>
+              <label class="toggle-option">
+                <input type="radio" name="pipeline_upscale_size_mode" value="manual">
+                <span>手動で指定</span>
+              </label>
+            </div>
+            <div class="form-row" style="display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem;">
+              <div class="form-group">
+                <label>幅 (px)</label>
+                <input type="number" id="pipelineUpscaleTargetWidth" min="1" inputmode="numeric" placeholder="例: 2000">
+              </div>
+              <div class="form-group">
+                <label>高さ (px)</label>
+                <input type="number" id="pipelineUpscaleTargetHeight" min="1" inputmode="numeric" placeholder="例: 1200">
+              </div>
+            </div>
+            <div class="form-group" style="margin-top: 0.35rem;">
+              <label>長辺 (px)</label>
+              <input type="number" id="pipelineUpscaleLongEdge" min="1" inputmode="numeric" placeholder="例: 2048" title="幅・高さの代わりに長辺だけ指定">
+            </div>
+            <p class="form-hint" style="margin-top: 0.25rem; font-size: 0.8rem;">単体の「拡大」タブの設定とは別です。空のときは下の倍率のみで拡大します。拡大は負荷が高いため、完了後のプレビューは約14MB超の画像では表示を省略します。</p>
+            <div class="options-form-row" style="margin-top: 0.5rem;">
+              <div class="form-group">
+                <label>モード</label>
+                <select id="pipelineUpscaleMode">
+                  <option value="photo">写真</option>
+                  <option value="anime">アニメ</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>倍率（サイズ未指定時）</label>
+                <select id="pipelineUpscaleScale">
+                  <option value="4">4倍</option>
+                  <option value="2">2倍</option>
+                </select>
+              </div>
+            </div>
+          </div>
           <div id="pipelineCropPreview" class="crop-preview-container" style="display: none;">
             <div class="crop-preview-label">トリミング範囲（トリミングステップ用・1枚目で指定）</div>
             <div class="crop-canvas-wrap">
@@ -1950,6 +2069,7 @@
                 <option value="png">PNG</option>
                 <option value="jpg">JPEG</option>
                 <option value="webp">WebP</option>
+                <option value="ico">ICO（ファビコン）</option>
               </select>
             </div>
           </div>
@@ -2061,13 +2181,14 @@
     let resultPreviewRenderedUrl = null;
     let processingElapsedInterval = null;
 
-    const MODE_LABELS = { upscale: '拡大', convert: '形式変換', optimize: '軽量化', removebg: '背景削除', crop: 'トリミング', textedit: 'テキスト編集', cta: 'CTAアニメーション', pipeline: 'パイプライン' };
+    const MODE_LABELS = { upscale: '拡大', convert: '形式変換', optimize: '軽量化', removebg: '背景削除', crop: 'トリミング', invert_bw: '色反転', textedit: 'テキスト編集', cta: 'CTAアニメーション', pipeline: 'パイプライン' };
     const MODE_DESCRIPTIONS = {
       upscale: '画像をAIで拡大しています',
       convert: '形式を変換しています',
       optimize: '画像を圧縮・最適化しています',
       removebg: '背景をAIで検出・削除しています（数分かかることがあります）',
       crop: '指定範囲を切り抜いています',
+      invert_bw: '色を反転しています',
       textedit: 'テキストを検出・置換しています',
       cta: 'アニメーションを生成しています',
       pipeline: 'パイプライン処理中'
@@ -2194,7 +2315,13 @@
         document.getElementById('pipelineCropYPct').value = '0';
         document.getElementById('pipelineCropWPct').value = '100';
         document.getElementById('pipelineCropHPct').value = '100';
+        document.getElementById('pipelineUpscaleTargetWidth').value = '';
+        document.getElementById('pipelineUpscaleTargetHeight').value = '';
+        document.getElementById('pipelineUpscaleLongEdge').value = '';
+        const pAuto = document.querySelector('input[name="pipeline_upscale_size_mode"][value="auto"]');
+        if (pAuto) pAuto.checked = true;
         updatePipelineCropVisibility();
+        updatePipelineUpscaleVisibility();
         initPipelineCropPreview();
       } else if (mode === 'crop') {
         document.getElementById('cropXPct').value = '0';
@@ -2209,6 +2336,8 @@
       } else if (mode === 'upscale') {
         document.getElementById('upscaleTargetWidth').value = '';
         document.getElementById('upscaleTargetHeight').value = '';
+        const le = document.getElementById('upscaleLongEdge');
+        if (le) le.value = '';
       }
       updateResetBtn();
     });
@@ -2249,6 +2378,21 @@
       const nonImg = document.getElementById('resultPreviewNonImage');
       const previewWrap = document.getElementById('resultPreview');
       const isImage = blob.type.startsWith('image/') || (blob.type === 'application/octet-stream' && filename && !filename.endsWith('.zip') && !filename.endsWith('.html'));
+      const MAX_PREVIEW_BYTES = 14 * 1024 * 1024;
+      if (isImage && blob.size > MAX_PREVIEW_BYTES) {
+        img.removeAttribute('src');
+        img.style.display = 'none';
+        resultPreviewUrl = null;
+        if (nonImg) {
+          nonImg.style.display = 'block';
+          const msg = nonImg.querySelector('.result-preview-nonimage-msg');
+          const hint = nonImg.querySelector('.result-preview-nonimage-hint');
+          if (msg) msg.textContent = 'プレビューを省略しました';
+          if (hint) hint.textContent = '出力が大きい（約 ' + Math.round(blob.size / 1024 / 1024) + ' MB）ため、ブラウザ負荷を抑えるため表示していません。保存ボタンからダウンロードしてください。';
+        }
+        previewWrap.classList.add('visible');
+        return;
+      }
       if (isImage) {
         resultPreviewUrl = URL.createObjectURL(blob);
         img.src = resultPreviewUrl;
@@ -2369,7 +2513,7 @@
         document.querySelectorAll('.options').forEach(o => o.classList.remove('active'));
         document.getElementById(`options${mode.charAt(0).toUpperCase() + mode.slice(1)}`).classList.add('active');
 
-        document.getElementById('submitBtnText').textContent = mode === 'removebg' ? '背景透過' : mode === 'crop' ? '切り取り' : mode === 'pipeline' ? 'パイプライン実行' : '処理を実行';
+        document.getElementById('submitBtnText').textContent = mode === 'removebg' ? '背景透過' : mode === 'crop' ? '切り取り' : mode === 'invert_bw' ? '色反転' : mode === 'pipeline' ? 'パイプライン実行' : '処理を実行';
         if (mode === 'textedit' && typeof updateTexteditLivePreview === 'function') updateTexteditLivePreview();
         if (mode === 'cta') updateCtaOutputOptions();
 
@@ -2385,6 +2529,7 @@
           document.getElementById('cropPreviewContainer').style.display = 'none';
           document.getElementById('texteditCropPreviewContainer').style.display = 'none';
           updatePipelineCropVisibility();
+          updatePipelineUpscaleVisibility();
           initPipelineCropPreview();
         } else {
           document.getElementById('cropPreviewContainer').style.display = 'none';
@@ -2397,8 +2542,10 @@
         }
         if (mode === 'optimize') maybeAutoCheckOptimizeVideo();
         if (mode === 'upscale') updateUpscaleOriginalSize();
+        if (mode === 'pipeline') updateUpscaleOriginalSize();
         updateTexteditDetectButton();
         if (mode === 'cta') updateCtaPreview();
+        if (mode === 'invert_bw') updateInvertBwPreview();
       });
     });
 
@@ -2562,6 +2709,51 @@
       if (styleEl) styleEl.textContent = css;
       wrap.style.display = 'block';
     }
+
+    let _invertBwPreviewUrl = null;
+    function updateInvertBwPreview() {
+      const wrap = document.getElementById('invertBwPreviewWrap');
+      const canvas = document.getElementById('invertBwPreviewCanvas');
+      if (!wrap || !canvas || modeInput.value !== 'invert_bw') {
+        if (wrap) wrap.style.display = 'none';
+        if (_invertBwPreviewUrl) { URL.revokeObjectURL(_invertBwPreviewUrl); _invertBwPreviewUrl = null; }
+        return;
+      }
+      const imageFiles = [...fileInput.files].filter(f => !isVideoFile(f));
+      if (!imageFiles.length) {
+        wrap.style.display = 'none';
+        if (_invertBwPreviewUrl) { URL.revokeObjectURL(_invertBwPreviewUrl); _invertBwPreviewUrl = null; }
+        return;
+      }
+      if (_invertBwPreviewUrl) URL.revokeObjectURL(_invertBwPreviewUrl);
+      _invertBwPreviewUrl = URL.createObjectURL(imageFiles[0]);
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = function() {
+        const maxW = 640;
+        let w = img.naturalWidth, h = img.naturalHeight;
+        if (w > maxW) { h = Math.round(h * maxW / w); w = maxW; }
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        try {
+          const d = ctx.getImageData(0, 0, w, h);
+          const data = d.data;
+          for (let i = 0; i < data.length; i += 4) {
+            if (data[i + 3] > 0) {
+              data[i] = 255 - data[i];
+              data[i + 1] = 255 - data[i + 1];
+              data[i + 2] = 255 - data[i + 2];
+            }
+          }
+          ctx.putImageData(d, 0, 0);
+        } catch (_) { /* ローカルファイル以外で taint する場合はスキップ */ }
+        wrap.style.display = 'block';
+      };
+      img.onerror = function() { wrap.style.display = 'none'; };
+      img.src = _invertBwPreviewUrl;
+    }
     document.getElementById('ctaEffectSelect')?.addEventListener('change', function() {
       updateCtaOutputOptions();
       updateCtaPreview();
@@ -2581,7 +2773,10 @@
       inner.appendChild(ripple);
       setTimeout(() => ripple.remove(), 600);
     });
-    fileInput.addEventListener('change', () => { if (modeInput.value === 'cta') updateCtaPreview(); });
+    fileInput.addEventListener('change', () => {
+      if (modeInput.value === 'cta') updateCtaPreview();
+      if (modeInput.value === 'invert_bw') updateInvertBwPreview();
+    });
 
     // テキスト編集: 検出ボタン・検出結果表示
     function updateTexteditDetectButton() {
@@ -2685,7 +2880,8 @@
       { value: 'crop', label: 'トリミング' },
       { value: 'upscale', label: '拡大' },
       { value: 'optimize', label: '軽量化' },
-      { value: 'convert', label: '形式変換' }
+      { value: 'convert', label: '形式変換' },
+      { value: 'invert_bw', label: '色反転（白黒）' }
     ];
     let pipelineSteps = [];
 
@@ -2709,6 +2905,7 @@
           pipelineSteps[parseInt(e.target.dataset.index)].mode = e.target.value;
           updatePipelineStepsInput();
           updatePipelineCropVisibility();
+          updatePipelineUpscaleVisibility();
           initPipelineCropPreview();
         });
       });
@@ -2720,6 +2917,7 @@
             renderPipelineSteps();
             updatePipelineStepsInput();
             updatePipelineCropVisibility();
+            updatePipelineUpscaleVisibility();
           }
         });
       });
@@ -2731,6 +2929,7 @@
             renderPipelineSteps();
             updatePipelineStepsInput();
             updatePipelineCropVisibility();
+            updatePipelineUpscaleVisibility();
           }
         });
       });
@@ -2741,8 +2940,11 @@
           renderPipelineSteps();
           updatePipelineStepsInput();
           updatePipelineCropVisibility();
+          updatePipelineUpscaleVisibility();
         });
       });
+      updatePipelineCropVisibility();
+      updatePipelineUpscaleVisibility();
     }
 
     function updatePipelineStepsInput() {
@@ -2755,15 +2957,19 @@
           opts.crop_h_pct = parseFloat(document.getElementById('pipelineCropHPct')?.value || 100);
           opts.quality = 95;
         } else if (s.mode === 'upscale') {
-          opts.scale = parseInt(document.querySelector('#optionsUpscale select[name="scale"]')?.value || 4);
-          opts.upscale_mode = document.querySelector('#optionsUpscale select[name="upscale_mode"]')?.value || 'photo';
-          const tw = document.getElementById('upscaleTargetWidth')?.value;
-          const th = document.getElementById('upscaleTargetHeight')?.value;
+          opts.scale = parseInt(document.getElementById('pipelineUpscaleScale')?.value || 4);
+          opts.upscale_mode = document.getElementById('pipelineUpscaleMode')?.value || 'photo';
+          const tw = document.getElementById('pipelineUpscaleTargetWidth')?.value;
+          const th = document.getElementById('pipelineUpscaleTargetHeight')?.value;
+          const tle = document.getElementById('pipelineUpscaleLongEdge')?.value;
           if (tw) opts.upscale_target_width = tw;
           if (th) opts.upscale_target_height = th;
+          if (tle) opts.upscale_long_edge = tle;
         } else if (s.mode === 'optimize') {
           opts.quality = 85;
         } else if (s.mode === 'convert') {
+          opts.quality = 95;
+        } else if (s.mode === 'invert_bw') {
           opts.quality = 95;
         } else if (s.mode === 'removebg') {
           // AI背景削除のみ（オプションなし）
@@ -2777,6 +2983,13 @@
       const hasCrop = pipelineSteps.some(s => s.mode === 'crop');
       const files = [...fileInput.files].filter(f => !isVideoFile(f));
       document.getElementById('pipelineCropPreview').style.display = (hasCrop && files.length) ? 'block' : 'none';
+    }
+
+    function updatePipelineUpscaleVisibility() {
+      const has = pipelineSteps.some(s => s.mode === 'upscale');
+      const el = document.getElementById('pipelineUpscaleOpts');
+      if (el) el.style.display = has ? 'block' : 'none';
+      if (has) updateUpscaleOriginalSize();
     }
 
     let pipelineCropState = { x: 0, y: 0, w: 0, h: 0, imgW: 0, imgH: 0, dispW: 0, dispH: 0 };
@@ -2878,7 +3091,23 @@
       renderPipelineSteps();
       updatePipelineStepsInput();
       updatePipelineCropVisibility();
+      updatePipelineUpscaleVisibility();
     });
+
+    // 形式変換: ICO 選択時はヒント表示・JPEG/WebP 品質行を隠す
+    (function initConvertIcoUi() {
+      const sel = document.getElementById('convertOutputFormat');
+      if (!sel) return;
+      function sync() {
+        const isIco = sel.value === 'ico';
+        const hint = document.getElementById('convertFaviconHint');
+        const row = document.getElementById('convertQualityRow');
+        if (hint) hint.style.display = isIco ? 'block' : 'none';
+        if (row) row.style.display = isIco ? 'none' : '';
+      }
+      sel.addEventListener('change', sync);
+      sync();
+    })();
 
     // 詳細設定の開閉
     document.querySelectorAll('.advanced-toggle').forEach(toggle => {
@@ -2903,20 +3132,32 @@
     // アップスケール: 元画像サイズ表示・アスペクト比自動計算
     let upscaleOrigSize = { w: 0, h: 0 };
     let upscaleSyncing = false;
+    let pipelineUpscaleSyncing = false;
 
     function updateUpscaleOriginalSize() {
-      if (modeInput.value !== 'upscale') return;
+      const mode = modeInput.value;
+      const pipelineHasUpscale = pipelineSteps.some(s => s.mode === 'upscale');
       const files = [...fileInput.files].filter(f => !isVideoFile(f));
       const el = document.getElementById('upscaleOriginalSize');
-      if (!files.length) {
-        el.textContent = '画像を選択すると表示されます';
+      const pipelineEl = document.getElementById('pipelineUpscaleOriginalSize');
+
+      const setEmpty = () => {
         upscaleOrigSize = { w: 0, h: 0 };
+        if (el) el.textContent = '画像を選択すると表示されます';
+        if (pipelineEl) pipelineEl.textContent = '画像を選択すると表示されます';
+      };
+
+      if (!files.length) {
+        setEmpty();
         return;
       }
+
       const img = new Image();
       img.onload = () => {
         upscaleOrigSize = { w: img.naturalWidth, h: img.naturalHeight };
-        el.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
+        const txt = `${img.naturalWidth} × ${img.naturalHeight} px`;
+        if (mode === 'upscale' && el) el.textContent = txt;
+        if (mode === 'pipeline' && pipelineHasUpscale && pipelineEl) pipelineEl.textContent = txt;
         URL.revokeObjectURL(img.src);
       };
       img.src = URL.createObjectURL(files[0]);
@@ -2938,6 +3179,7 @@
     });
 
     function syncUpscaleSize(fromWidth) {
+      if (document.getElementById('upscaleLongEdge')?.value?.trim()) return;
       if (upscaleSyncing || document.querySelector('input[name="upscale_size_mode"]:checked')?.value !== 'auto') return;
       if (!upscaleOrigSize.w || !upscaleOrigSize.h) return;
       const wEl = document.getElementById('upscaleTargetWidth');
@@ -2952,8 +3194,78 @@
       }
       upscaleSyncing = false;
     }
-    document.getElementById('upscaleTargetWidth').addEventListener('input', () => syncUpscaleSize(true));
-    document.getElementById('upscaleTargetHeight').addEventListener('input', () => syncUpscaleSize(false));
+    document.getElementById('upscaleTargetWidth').addEventListener('input', () => {
+      document.getElementById('upscaleLongEdge').value = '';
+      syncUpscaleSize(true);
+    });
+    document.getElementById('upscaleTargetHeight').addEventListener('input', () => {
+      document.getElementById('upscaleLongEdge').value = '';
+      syncUpscaleSize(false);
+    });
+    document.getElementById('upscaleLongEdge').addEventListener('input', () => {
+      const v = document.getElementById('upscaleLongEdge').value.trim();
+      if (!v) return;
+      upscaleSyncing = true;
+      document.getElementById('upscaleTargetWidth').value = '';
+      document.getElementById('upscaleTargetHeight').value = '';
+      upscaleSyncing = false;
+    });
+
+    document.querySelectorAll('input[name="pipeline_upscale_size_mode"]').forEach(radio => {
+      radio.addEventListener('change', () => {
+        if (radio.value === 'auto' && upscaleOrigSize.w && upscaleOrigSize.h) {
+          const wEl = document.getElementById('pipelineUpscaleTargetWidth');
+          const hEl = document.getElementById('pipelineUpscaleTargetHeight');
+          const w = parseInt(wEl.value) || upscaleOrigSize.w;
+          if (w) {
+            pipelineUpscaleSyncing = true;
+            hEl.value = Math.round(upscaleOrigSize.h * (w / upscaleOrigSize.w));
+            pipelineUpscaleSyncing = false;
+          }
+        }
+        updatePipelineStepsInput();
+      });
+    });
+
+    function syncPipelineUpscaleSize(fromWidth) {
+      if (document.getElementById('pipelineUpscaleLongEdge')?.value?.trim()) return;
+      if (pipelineUpscaleSyncing || document.querySelector('input[name="pipeline_upscale_size_mode"]:checked')?.value !== 'auto') return;
+      if (!upscaleOrigSize.w || !upscaleOrigSize.h) return;
+      const wEl = document.getElementById('pipelineUpscaleTargetWidth');
+      const hEl = document.getElementById('pipelineUpscaleTargetHeight');
+      pipelineUpscaleSyncing = true;
+      if (fromWidth) {
+        const w = parseInt(wEl.value);
+        if (w) hEl.value = Math.round(upscaleOrigSize.h * (w / upscaleOrigSize.w));
+      } else {
+        const h = parseInt(hEl.value);
+        if (h) wEl.value = Math.round(upscaleOrigSize.w * (h / upscaleOrigSize.h));
+      }
+      pipelineUpscaleSyncing = false;
+      updatePipelineStepsInput();
+    }
+    document.getElementById('pipelineUpscaleTargetWidth').addEventListener('input', () => {
+      document.getElementById('pipelineUpscaleLongEdge').value = '';
+      syncPipelineUpscaleSize(true);
+    });
+    document.getElementById('pipelineUpscaleTargetHeight').addEventListener('input', () => {
+      document.getElementById('pipelineUpscaleLongEdge').value = '';
+      syncPipelineUpscaleSize(false);
+    });
+    document.getElementById('pipelineUpscaleLongEdge').addEventListener('input', () => {
+      const v = document.getElementById('pipelineUpscaleLongEdge').value.trim();
+      if (!v) {
+        updatePipelineStepsInput();
+        return;
+      }
+      pipelineUpscaleSyncing = true;
+      document.getElementById('pipelineUpscaleTargetWidth').value = '';
+      document.getElementById('pipelineUpscaleTargetHeight').value = '';
+      pipelineUpscaleSyncing = false;
+      updatePipelineStepsInput();
+    });
+    document.getElementById('pipelineUpscaleMode').addEventListener('change', () => updatePipelineStepsInput());
+    document.getElementById('pipelineUpscaleScale').addEventListener('change', () => updatePipelineStepsInput());
 
     // 軽量化: 動画チェックで出力形式を切り替え
     document.getElementById('optimizeVideoCheck').addEventListener('change', (e) => {
@@ -3037,7 +3349,11 @@
         updateFilePreview();
         maybeAutoCheckOptimizeVideo();
         if (modeInput.value === 'crop') initCropPreview();
-        if (modeInput.value === 'pipeline') initPipelineCropPreview();
+        if (modeInput.value === 'pipeline') {
+          updatePipelineCropVisibility();
+          updatePipelineUpscaleVisibility();
+          initPipelineCropPreview();
+        }
         if (modeInput.value === 'upscale') updateUpscaleOriginalSize();
         updateTexteditDetectButton();
       }
@@ -3111,6 +3427,7 @@
         if (modeInput.value === 'textedit') initTexteditCropPreview();
         if (modeInput.value === 'pipeline') {
           updatePipelineCropVisibility();
+          updatePipelineUpscaleVisibility();
           initPipelineCropPreview();
         }
         if (modeInput.value === 'upscale') updateUpscaleOriginalSize();
@@ -3124,7 +3441,7 @@
         document.getElementById('cropPreviewContainer').style.display = 'none';
         document.getElementById('texteditCropPreviewContainer').style.display = 'none';
         document.getElementById('pipelineCropPreview').style.display = 'none';
-        if (modeInput.value === 'upscale') updateUpscaleOriginalSize();
+        if (modeInput.value === 'upscale' || modeInput.value === 'pipeline') updateUpscaleOriginalSize();
         updateTexteditDetectButton();
         if (modeInput.value === 'cta') updateCtaPreview();
       }
@@ -3814,7 +4131,7 @@
       submitBtn.disabled = true;
       processingOverlay.classList.add('visible');
       let files = [...fileInput.files];
-      if (mode === 'pipeline' || mode === 'textedit' || mode === 'cta') {
+      if (mode === 'pipeline' || mode === 'textedit' || mode === 'cta' || mode === 'invert_bw') {
         files = files.filter(f => !isVideoFile(f));
       }
       const total = files.length;
@@ -3847,6 +4164,18 @@
           return;
         }
         startProcessingFeedback('pipeline');
+        (function ensurePipelineUpscaleDimsBeforeSubmit() {
+          const leEl = document.getElementById('pipelineUpscaleLongEdge');
+          if (leEl?.value?.trim()) return;
+          const sizeMode = document.querySelector('input[name="pipeline_upscale_size_mode"]:checked')?.value;
+          if (sizeMode !== 'auto' || !upscaleOrigSize.w || !upscaleOrigSize.h) return;
+          const wEl = document.getElementById('pipelineUpscaleTargetWidth');
+          const hEl = document.getElementById('pipelineUpscaleTargetHeight');
+          const wv = parseInt(wEl?.value);
+          const hv = parseInt(hEl?.value);
+          if (wv && !hv) syncPipelineUpscaleSize(true);
+          else if (hv && !wv) syncPipelineUpscaleSize(false);
+        })();
         updatePipelineStepsInput();
         const stepNames = pipelineSteps.map(s => PIPELINE_MODES.find(m => m.value === s.mode)?.label || s.mode);
         buildPipelineProgressSteps(stepNames);
@@ -3957,11 +4286,24 @@
         document.getElementById('pipelineProgressSteps').style.display = 'flex';
         document.getElementById('pipelineProgressCurrentWrap').style.display = 'block';
 
+        const leEl = document.getElementById('upscaleLongEdge');
+        const wEl = document.getElementById('upscaleTargetWidth');
+        const hEl = document.getElementById('upscaleTargetHeight');
+        if (!leEl?.value?.trim()) {
+          const sizeMode = document.querySelector('input[name="upscale_size_mode"]:checked')?.value;
+          if (sizeMode === 'auto' && upscaleOrigSize.w && upscaleOrigSize.h) {
+            const wv = parseInt(wEl.value);
+            const hv = parseInt(hEl.value);
+            if (wv && !hv) syncUpscaleSize(true);
+            else if (hv && !wv) syncUpscaleSize(false);
+          }
+        }
+
         const data = new FormData();
         files.forEach(f => data.append('file', f));
         data.append('mode', 'upscale');
         const upscaleOpts = document.querySelector('#optionsUpscale');
-        ['output_format', 'scale', 'upscale_mode', 'upscale_target_width', 'upscale_target_height'].forEach(name => {
+        ['output_format', 'scale', 'upscale_mode', 'upscale_target_width', 'upscale_target_height', 'upscale_long_edge'].forEach(name => {
           const el = upscaleOpts?.querySelector(`[name="${name}"]`);
           if (el?.value) data.append(name, el.value);
         });
@@ -3983,6 +4325,7 @@
           if (!jobId) throw new Error('ジョブIDが返されませんでした');
 
           await new Promise((resolve, reject) => {
+            let upscaleProgressKey = '';
             currentPipelineEvtSource = new EventSource(`/jobs/${jobId}/stream`);
             currentPipelineEvtSource.onmessage = (e) => {
               if (isCancelled) {
@@ -4006,9 +4349,14 @@
                 const fileIdx = ev.extra?.file_index ?? 0;
                 const fileTotal = ev.extra?.file_total ?? 1;
                 if (ev.step === 1 && fileIdx > 0) {
+                  upscaleProgressKey = '';
                   UPSCALE_STEPS.forEach((_, idx) => updatePipelineStepStatus(idx, 'pending'));
                 }
-                for (let s = 0; s < ev.step - 1; s++) updatePipelineStepStatus(s, 'done');
+                const stepKey = `${fileIdx}_${ev.step}`;
+                if (stepKey !== upscaleProgressKey) {
+                  upscaleProgressKey = stepKey;
+                  for (let s = 0; s < ev.step - 1; s++) updatePipelineStepStatus(s, 'done');
+                }
                 if (ev.step <= 4) updatePipelineStepStatus(ev.step - 1, 'processing');
                 const statusEl = document.getElementById('processingStatusText');
                 const filePrefix = fileTotal > 1 ? `ファイル ${fileIdx + 1}/${fileTotal} → ` : '';

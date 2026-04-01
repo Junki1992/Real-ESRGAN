@@ -1,6 +1,7 @@
 # Web アプリ用
 flask>=3.0.0
 werkzeug>=3.0.0
+Pillow>=9.0.0
 
 # アップスケール（Real-ESRGAN）
 realesrgan

@@ -27,6 +27,10 @@ def _enhance_with_progress(upsampler, img, scale, progress_callback):
                         tile_pass[0] = 2
                     elif self.n == self.total:
                         tile_pass[0] = 1
+                    # タイルごとに通知すると SSE が数十〜数百回／秒になりブラウザが重くなるため間引く
+                    stride = max(1, (int(self.total) + 24) // 25)
+                    if self.n not in (1, int(self.total)) and (self.n % stride != 0):
+                        return
                     phase = "（透過部分）" if tile_pass[0] == 2 else ""
                     progress_callback(3, f"区画 {self.n}/{self.total} をAIで拡大中{phase}（1区画あたり約5秒）", {"current": int(self.n), "total": int(self.total), "phase": tile_pass[0]})
 
@@ -336,8 +340,93 @@ def remove_background_by_color(input_path, output_path, threshold=25, sample_mar
     print(f"      保存しました: {output_path}")
 
 
+def invert_bw_colors(input_path, output_path, quality=95):
+    """RGB 反転（黒文字→白など）。RGBA はアルファあり画素のみ反転。JPEG/WebP は黒背景でラスタ化（白文字が見える）。
+    """
+    from PIL import Image
+    import numpy as np
+
+    img = Image.open(input_path)
+    if img.mode == "P":
+        img = img.convert("RGBA")
+    elif img.mode not in ("RGB", "RGBA", "L"):
+        img = img.convert("RGBA")
+
+    arr = np.array(img)
+    out_ext = Path(output_path).suffix.lower()
+
+    if arr.ndim == 2:
+        arr = 255 - arr
+        out = Image.fromarray(arr.astype(np.uint8), mode="L")
+        if out_ext in (".jpg", ".jpeg", ".webp"):
+            out = out.convert("RGB")
+    else:
+        arr = arr.astype(np.uint8)
+        if arr.shape[2] == 4:
+            # 文字部分だけ反転（アルファあり画素）。黒→白の透過PNGで縁が自然に
+            mask = np.repeat(arr[:, :, 3:4] > 0, 3, axis=2)
+            arr[:, :, :3] = np.where(mask, 255 - arr[:, :, :3], arr[:, :, :3])
+        else:
+            arr[:, :, :3] = 255 - arr[:, :, :3]
+        out = Image.fromarray(arr)
+        if out_ext in (".jpg", ".jpeg", ".webp") and out.mode == "RGBA":
+            # 白文字が見えるよう黒背景で合成（白背景だと白文字が消える）
+            bg = Image.new("RGB", out.size, (0, 0, 0))
+            bg.paste(out, mask=out.split()[3])
+            out = bg
+        elif out_ext in (".jpg", ".jpeg", ".webp") and out.mode == "L":
+            out = out.convert("RGB")
+
+    if out_ext in (".jpg", ".jpeg"):
+        out.save(output_path, quality=quality, optimize=True)
+    elif out_ext == ".webp":
+        out.save(output_path, quality=quality)
+    else:
+        out.save(output_path)
+
+
+def convert_favicon(input_path, output_path):
+    """画像をブラウザ用マルチ解像度 ICO（ファビコン）に変換する。中央を正方形に切り抜き 16/32/48px を格納。"""
+    from PIL import Image
+
+    print("[1/2] 画像を読み込み中（ファビコン用）...")
+    img = Image.open(input_path)
+    if img.mode == "P":
+        img = img.convert("RGBA")
+    elif img.mode not in ("RGB", "RGBA"):
+        img = img.convert("RGBA")
+
+    w, h = img.size
+    print(f"      入力: {w}x{h}px ({Path(input_path).suffix})")
+    side = min(w, h)
+    left = (w - side) // 2
+    top = (h - side) // 2
+    img = img.crop((left, top, left + side, top + side))
+
+    try:
+        resample = Image.Resampling.LANCZOS
+    except AttributeError:
+        resample = Image.LANCZOS
+    sizes = [(16, 16), (32, 32), (48, 48)]
+    images = [img.resize(sz, resample) for sz in sizes]
+
+    print("[2/2] ICO 保存中（16/32/48px）...")
+    images[0].save(
+        output_path,
+        format="ICO",
+        sizes=[(a, b) for a, b in sizes],
+        append_images=images[1:],
+    )
+    print(f"      保存しました: {output_path}")
+
+
 def convert(input_path, output_path, quality=95):
     """画像の形式を変換する（例: jpg→png, png→jpg）"""
+    ext = Path(output_path).suffix.lower()
+    if ext == ".ico":
+        convert_favicon(input_path, output_path)
+        return
+
     print("[1/2] 画像を読み込み中...")
     img = cv2.imread(input_path, cv2.IMREAD_UNCHANGED)
     if img is None:
@@ -347,7 +436,6 @@ def convert(input_path, output_path, quality=95):
     print(f"      入力: {w}x{h}px ({Path(input_path).suffix})")
 
     print("[2/2] 保存中...")
-    ext = Path(output_path).suffix.lower()
 
     if ext in (".jpg", ".jpeg"):
         cv2.imwrite(output_path, img, [cv2.IMWRITE_JPEG_QUALITY, quality])
@@ -360,7 +448,46 @@ def convert(input_path, output_path, quality=95):
 
     print(f"      保存しました: {output_path}")
 
-def upscale(input_path, output_path, mode="photo", scale=4, target_width=None, target_height=None, progress_callback=None):
+
+def _parse_positive_int(v):
+    if v is None:
+        return None
+    if isinstance(v, str) and not v.strip():
+        return None
+    try:
+        x = int(v)
+        return x if x > 0 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _resolve_upscale_target_size(w, h, target_width=None, target_height=None, target_long_edge=None):
+    """ピクセル指定を (tw, th) に正規化。指定がなければ (None, None)（倍率モード）。"""
+    if w <= 0 or h <= 0:
+        return None, None
+
+    tle = _parse_positive_int(target_long_edge)
+    if tle is not None:
+        max_side = max(w, h)
+        scale = tle / max_side
+        tw = max(1, round(w * scale))
+        th = max(1, round(h * scale))
+        return tw, th
+
+    tw = _parse_positive_int(target_width)
+    th = _parse_positive_int(target_height)
+    if tw is None and th is None:
+        return None, None
+    if tw is not None and th is not None:
+        return max(1, tw), max(1, th)
+    if tw is not None:
+        th = max(1, round(h * tw / w))
+        return max(1, tw), th
+    tw = max(1, round(w * th / h))
+    return tw, max(1, th)
+
+
+def upscale(input_path, output_path, mode="photo", scale=4, target_width=None, target_height=None, target_long_edge=None, progress_callback=None):
     """画像をアップスケール。progress_callback(step, msg, extra) で進捗を通知"""
     def report(step, msg, extra=None):
         print(f"[{step}/4] {msg}")
@@ -376,11 +503,12 @@ def upscale(input_path, output_path, mode="photo", scale=4, target_width=None, t
     if progress_callback:
         progress_callback(1, f"読み込み完了: {w}×{h}px の画像", {"w": w, "h": h})
 
+    tw, th = _resolve_upscale_target_size(w, h, target_width, target_height, target_long_edge)
+
     # 目標サイズが元より小さい場合はリサイズのみ（モデル不要）
-    if target_width is not None and target_height is not None:
-        tw, th = int(target_width), int(target_height)
+    if tw is not None and th is not None:
         if tw <= w and th <= h:
-            report(4, "拡大した画像をファイルに保存しています...")
+            report(4, "指定サイズにリサイズして保存しています...")
             output = cv2.resize(img, (tw, th), interpolation=cv2.INTER_AREA)
             cv2.imwrite(output_path, output)
             print(f"      保存しました: {output_path}")
@@ -414,8 +542,7 @@ def upscale(input_path, output_path, mode="photo", scale=4, target_width=None, t
     print("      モデル読み込み完了")
 
     # 目標サイズから倍率を決定（縮小は上で return 済み）
-    if target_width is not None and target_height is not None:
-        tw, th = int(target_width), int(target_height)
+    if tw is not None and th is not None:
         # アップスケール: 2x で足りれば2x、それ以外は4x
         report(3, "アップスケール処理中...")
         scale = 2 if (2 * w >= tw and 2 * h >= th) else 4

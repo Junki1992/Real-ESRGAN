@@ -16,7 +16,7 @@ from queue import Queue, Empty
 from flask import Flask, Response, render_template, request, send_file, jsonify
 from werkzeug.utils import secure_filename
 
-from upscale import convert, crop, optimize, optimize_video, remove_background, upscale
+from upscale import convert, crop, invert_bw_colors, optimize, optimize_video, remove_background, upscale
 from textedit import detect_text, replace_text
 from cta_animation import generate_gif, generate_code, EFFECTS, CTA_EFFECTS_NO_GIF, CODE_IMG_PLACEHOLDER, CODE_IMG_PLACEHOLDER_GIF
 
@@ -28,6 +28,7 @@ STEP_LABELS = {
     "convert": "形式変換",
     "textedit": "テキスト編集",
     "cta": "CTAアニメーション",
+    "invert_bw": "色反転（白黒）",
 }
 
 # パイプラインジョブ用（job_id -> {queue, result_path, filename, error, tmpdir}）
@@ -58,8 +59,10 @@ def process_one(input_path, output_path, mode, opts, progress_callback=None):
         upscale_mode = opts.get("upscale_mode", "photo")
         tw = opts.get("upscale_target_width")
         th = opts.get("upscale_target_height")
+        tle = opts.get("upscale_long_edge")
         target_width = int(tw) if tw else None
         target_height = int(th) if th else None
+        target_long_edge = int(tle) if tle else None
         upscale(
             str(input_path),
             str(output_path),
@@ -67,6 +70,7 @@ def process_one(input_path, output_path, mode, opts, progress_callback=None):
             scale=scale,
             target_width=target_width,
             target_height=target_height,
+            target_long_edge=target_long_edge,
             progress_callback=progress_callback,
         )
         return None
@@ -202,6 +206,10 @@ def process_one(input_path, output_path, mode, opts, progress_callback=None):
                     outline_color_override=outline_color_override, outline_width_override=outline_width_override,
                     gradient_enabled=gradient_enabled, gradient_color_start=gradient_color_start, gradient_color_mid=gradient_color_mid, gradient_color_end=gradient_color_end, gradient_direction=gradient_direction,
                     use_inpainting=use_inpainting)
+        return None
+    elif mode == "invert_bw":
+        q = int(opts.get("quality", 95))
+        invert_bw_colors(str(input_path), str(output_path), quality=q)
         return None
     return None
 
@@ -384,10 +392,10 @@ def process():
         thread.start()
         return jsonify({"job_id": job_id}), 202
 
-    if mode in ("convert", "upscale", "removebg", "crop", "textedit", "cta"):
+    if mode in ("convert", "upscale", "removebg", "crop", "textedit", "cta", "invert_bw"):
         files = [f for f in files if not is_video(f.filename)]
         if not files:
-            return jsonify({"error": "形式変換・拡大・背景削除・トリミング・テキスト編集・CTAアニメーションは画像のみ対応です。動画は軽量化モードでどうぞ。"}), 400
+            return jsonify({"error": "形式変換・拡大・背景削除・トリミング・テキスト編集・CTAアニメーション・色反転は画像のみ対応です。動画は軽量化モードでどうぞ。"}), 400
     ext = request.form.get("output_format", "png")
     if mode == "removebg":
         ext = "png"  # 背景削除は透過 PNG 固定
@@ -418,6 +426,7 @@ def process():
             "upscale_mode": request.form.get("upscale_mode", "photo"),
             "upscale_target_width": request.form.get("upscale_target_width"),
             "upscale_target_height": request.form.get("upscale_target_height"),
+            "upscale_long_edge": request.form.get("upscale_long_edge"),
         }
 
         for i, file in enumerate(files):
